@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import Icon from './Icon';
 import { STATUS, typeCode } from '../lib/documents';
 
-export function Logo({ to = '/', light = false, subtitle = 'de los Andes' }) {
+export function Logo({ to = '/', light = false, subtitle = 'Salud Laboral' }) {
   return (
     <Link to={to} className="flex items-center gap-3 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ember-400">
       <span
@@ -14,7 +14,7 @@ export function Logo({ to = '/', light = false, subtitle = 'de los Andes' }) {
         </svg>
       </span>
       <span className="leading-none">
-        <span className={`block font-display text-[22px] leading-none ${light ? 'text-paper' : 'text-ink'}`}>Salud Ocupacional</span>
+        <span className={`block font-display text-[22px] leading-none ${light ? 'text-paper' : 'text-ink'}`}>Cumbre</span>
         <span className={`mt-1 block font-mono text-[10px] uppercase tracking-[0.18em] ${light ? 'text-paper/70' : 'text-muted'}`}>
           {subtitle}
         </span>

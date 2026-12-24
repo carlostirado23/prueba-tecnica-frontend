@@ -42,7 +42,7 @@ const STATS = [
 
 const CONTACT = [
   { title: 'Teléfono', text: '(1) 234 5678 - Ext. 100' },
-  { title: 'Email', text: 'info@saludocupacional.co' },
+  { title: 'Email', text: 'info@cumbresaludlaboral.co' },
   { title: 'Ubicación', text: 'Cra 5 # 12-45, Bogotá D.C.' },
 ];
 
@@ -128,7 +128,7 @@ export default function Home() {
 
           <div className="relative mx-auto grid max-w-6xl gap-14 px-5 pb-20 pt-36 sm:px-8 lg:grid-cols-12 lg:gap-8 lg:pb-32 lg:pt-48">
             <div className="lg:col-span-7">
-              <p className="eyebrow reveal">Salud Ocupacional de los Andes · IPS</p>
+              <p className="eyebrow reveal">Cumbre Salud Laboral · IPS</p>
               <h1 className="reveal mt-6 font-display text-[3.4rem] leading-[0.95] tracking-tight sm:text-7xl lg:text-[5.5rem]" style={{ '--i': 1 }}>
                 Tus resultados clínicos,{' '}
                 <em className="text-pine-600">siempre a la mano.</em>
@@ -220,7 +220,7 @@ export default function Home() {
               <SectionHead n="03" eyebrow="Nosotros" title="Sobre Nosotros" />
               <div className="mt-8 space-y-5 text-lg leading-relaxed text-muted">
                 <p>
-                  Salud Ocupacional de los Andes es una institución prestadora de salud (IPS) con más de 10 años
+                  Cumbre Salud Laboral es una institución prestadora de salud (IPS) con más de 10 años
                   de experiencia en el cuidado integral de la salud laboral.
                 </p>
                 <p>
@@ -262,7 +262,7 @@ export default function Home() {
 
       <footer className="bg-ink text-paper/70">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-5 py-10 text-sm sm:flex-row sm:items-center sm:px-8">
-          <p>&copy; {new Date().getFullYear()} Salud Ocupacional de los Andes. Todos los derechos reservados.</p>
+          <p>&copy; {new Date().getFullYear()} Cumbre Salud Laboral. Todos los derechos reservados.</p>
           <Link to="/admin" className="eyebrow py-3 text-paper/70 hover:text-paper">
             Acceso administrativo
           </Link>

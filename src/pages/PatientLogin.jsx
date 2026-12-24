@@ -102,7 +102,7 @@ export default function PatientLogin() {
             ))}
           </ol>
         </div>
-        <p className="eyebrow relative text-paper/50">IPS Salud Ocupacional de los Andes</p>
+        <p className="eyebrow relative text-paper/50">IPS Cumbre Salud Laboral</p>
       </aside>
 
       {/* Formulario */}

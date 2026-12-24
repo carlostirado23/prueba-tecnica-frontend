@@ -146,7 +146,7 @@ export default function DocumentDetail() {
             <article className="sheet overflow-hidden shadow-[0_30px_60px_-40px_rgb(0_0_0/0.35)]">
               {/* Membrete, como en el PDF */}
               <div className="flex items-center justify-between gap-4 bg-pine-900 px-6 py-3 text-paper sm:px-10">
-                <p className="eyebrow text-paper/80">IPS Salud Ocupacional de los Andes</p>
+                <p className="eyebrow text-paper/80">IPS Cumbre Salud Laboral</p>
                 <p className="eyebrow hidden text-paper/60 sm:block">N.º {doc.id.slice(0, 8)}</p>
               </div>
 
