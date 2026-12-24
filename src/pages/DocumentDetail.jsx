@@ -1,230 +1,191 @@
-import { useContext, useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { triggerDownload } from '../lib/api';
+import { formatDate, isDownloadable, typeLabel } from '../lib/documents';
+import AppHeader from '../components/AppHeader';
+import Icon from '../components/Icon';
+import { Alert, LoadingBlock, Spinner, StatusBadge, TypeMark } from '../components/ui';
 
-const TYPE_LABELS = {
-  concepto_medico: 'Concepto Médico',
-  paraclinico: 'Paraclínico',
-  examen_complementario: 'Examen Complementario',
-};
-
-function MetadataConcepto({ m }) {
+function Field({ label, value, wide = false }) {
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-      <Field label="Médico" value={m.medico} />
+    <div className={wide ? 'sm:col-span-2' : ''}>
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-2 whitespace-pre-line text-lg leading-relaxed">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function ConceptoMedico({ m }) {
+  return (
+    <>
+      <Field label="Médico evaluador" value={m.medico} />
       <Field label="Diagnóstico" value={m.diagnostico} />
-      <div className="md:col-span-2">
-        <Field label="Concepto médico" value={m.concepto} />
-      </div>
-      {m.recomendaciones && <Field label="Recomendaciones" value={m.recomendaciones} />}
-      {m.restricciones && <Field label="Restricciones" value={m.restricciones} />}
-    </div>
+      <Field label="Concepto de aptitud" value={m.concepto} wide />
+      {m.recomendaciones && <Field label="Recomendaciones" value={m.recomendaciones} wide />}
+      {m.restricciones && <Field label="Restricciones" value={m.restricciones} wide />}
+    </>
   );
 }
 
-function MetadataParaclinico({ m }) {
+function Paraclinico({ m }) {
+  const examenes = Array.isArray(m.examenes) ? m.examenes : [];
   return (
-    <div className="space-y-4">
-      <Field label="Laboratorio" value={m.laboratorio} />
-      {m.examenes?.length > 0 && (
-        <div>
-          <p className="mb-2 text-sm text-gray-600">Exámenes</p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="bg-gray-100">
-                  <th className="px-3 py-2 font-medium text-left text-gray-700 border">Nombre</th>
-                  <th className="px-3 py-2 font-medium text-left text-gray-700 border">Resultado</th>
-                  <th className="px-3 py-2 font-medium text-left text-gray-700 border">Valor referencia</th>
-                  <th className="px-3 py-2 font-medium text-left text-gray-700 border">Unidad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.examenes.map((ex, i) => (
-                  <tr key={i} className="border-b">
-                    <td className="px-3 py-2 border">{ex.nombre}</td>
-                    <td className="px-3 py-2 font-medium border">{ex.resultado}</td>
-                    <td className="px-3 py-2 text-gray-600 border">{ex.valorReferencia || '-'}</td>
-                    <td className="px-3 py-2 text-gray-600 border">{ex.unidad || '-'}</td>
+    <>
+      <Field label="Laboratorio" value={m.laboratorio} wide />
+      <div className="sm:col-span-2">
+        <dt className="eyebrow">Resultados</dt>
+        <dd className="mt-3">
+          {examenes.length === 0 ? (
+            <p className="text-muted">Sin resultados registrados.</p>
+          ) : (
+            <div className="overflow-x-auto border-y border-ink/20">
+              <table className="w-full min-w-[28rem] text-left text-sm">
+                <thead className="border-b border-ink/20 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                  <tr>
+                    <th scope="col" className="py-3 pr-4 font-normal">Examen</th>
+                    <th scope="col" className="py-3 pr-4 font-normal">Resultado</th>
+                    <th scope="col" className="py-3 pr-4 font-normal">Valor de referencia</th>
+                    <th scope="col" className="py-3 pr-4 font-normal">Unidad</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-      {m.observaciones && <Field label="Observaciones" value={m.observaciones} />}
-    </div>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {examenes.map((ex, i) => (
+                    <tr key={i}>
+                      <td className="py-3 pr-4">{ex.nombre || '—'}</td>
+                      <td className="py-3 pr-4 font-mono font-medium text-pine-700">{ex.resultado || '—'}</td>
+                      <td className="py-3 pr-4 font-mono text-muted">{ex.valorReferencia || '—'}</td>
+                      <td className="py-3 pr-4 font-mono text-muted">{ex.unidad || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </dd>
+      </div>
+      {m.observaciones && <Field label="Observaciones" value={m.observaciones} wide />}
+    </>
   );
 }
 
-function MetadataExamenComp({ m }) {
+function ExamenComplementario({ m }) {
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+    <>
       <Field label="Tipo de examen" value={m.tipoExamen} />
       <Field label="Médico" value={m.medico} />
-      <div className="md:col-span-2">
-        <Field label="Hallazgos" value={m.hallazgos} />
-      </div>
-      <div className="md:col-span-2">
-        <Field label="Conclusión" value={m.conclusion} />
-      </div>
-      {m.recomendaciones && (
-        <div className="md:col-span-2">
-          <Field label="Recomendaciones" value={m.recomendaciones} />
-        </div>
-      )}
-    </div>
+      <Field label="Hallazgos" value={m.hallazgos} wide />
+      <Field label="Conclusión" value={m.conclusion} wide />
+      {m.recomendaciones && <Field label="Recomendaciones" value={m.recomendaciones} wide />}
+    </>
   );
 }
 
-function Field({ label, value }) {
-  return (
-    <div>
-      <p className="mb-1 text-sm text-gray-600">{label}</p>
-      <p className="text-gray-900">{value || 'No especificado'}</p>
-    </div>
-  );
-}
+const RENDERERS = {
+  concepto_medico: ConceptoMedico,
+  paraclinico: Paraclinico,
+  examen_complementario: ExamenComplementario,
+};
 
 export default function DocumentDetail() {
   const { id } = useParams();
+  const { request } = useAuth();
   const [doc, setDoc] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const { user, logout } = useContext(AuthContext);
-  const navigate = useNavigate();
 
   useEffect(() => {
-    fetchDoc();
-  }, [id, user]);
-
-  const fetchDoc = async () => {
-    try {
-      const response = await fetch(`${window.API_URL}/documents/${id}`, {
-        headers: { Authorization: `Bearer ${user.token}` },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setDoc(data);
-      } else if (response.status === 404) {
-        setError('Documento no encontrado');
-      } else {
-        setError('Error al cargar el documento');
-      }
-    } catch {
-      setError('Error de conexión');
-    }
-
-    setLoading(false);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/');
-  };
+    let active = true;
+    setLoading(true);
+    setError('');
+    setDoc(null);
+    request(`/documents/${id}`)
+      .then((data) => active && setDoc(data))
+      .catch((e) => {
+        if (!active || e.status === 401) return;
+        setError(e.status === 404 ? 'No encontramos este documento.' : e.message);
+      })
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [id, request]);
 
   const handleDownload = async () => {
     setDownloading(true);
+    setError('');
     try {
-      const res = await fetch(`${window.API_URL}/documents/${id}/download`, {
-        headers: { Authorization: `Bearer ${user.token}` },
-      });
-      if (res.ok) {
-        const { url } = await res.json();
-        const a = window.document.createElement('a');
-        a.href = url;
-        a.setAttribute('download', '');
-        window.document.body.appendChild(a);
-        a.click();
-        window.document.body.removeChild(a);
-      } else {
-        setError('No se pudo generar el enlace de descarga');
-      }
+      const { url } = await request(`/documents/${id}/download`);
+      triggerDownload(url);
     } catch (e) {
-      console.error('Download error:', e);
-      setError(`Error al descargar: ${e.message}`);
+      if (e.status !== 401) setError(e.message);
     }
     setDownloading(false);
   };
 
-  const renderMetadata = (d) => {
-    const m = d.metadata || {};
-    if (d.type === 'concepto_medico') return <MetadataConcepto m={m} />;
-    if (d.type === 'paraclinico') return <MetadataParaclinico m={m} />;
-    if (d.type === 'examen_complementario') return <MetadataExamenComp m={m} />;
-    return <p className="text-sm text-gray-600">Sin información adicional</p>;
-  };
+  const m = doc?.metadata || {};
+  const Body = doc ? RENDERERS[doc.type] : null;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white shadow-md">
-        <div className="px-4 py-6 mx-auto max-w-7xl sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <Link to="/" className="text-2xl font-bold text-medical-blue">Salud Ocupacional</Link>
-            <div className="flex items-center space-x-4">
-              <span className="text-gray-700">Cédula: <strong>{user.cedula}</strong></span>
-              <button onClick={handleLogout} className="px-4 py-2 text-white transition bg-red-500 rounded-lg hover:bg-red-600">
-                Cerrar sesión
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="min-h-screen bg-paper">
+      <AppHeader />
 
-      <div className="max-w-4xl px-4 py-12 mx-auto sm:px-6 lg:px-8">
-        <Link to="/dashboard" className="inline-block mb-6 text-medical-blue hover:underline">
-          ← Volver a documentos
+      <main className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
+        <Link to="/dashboard" className="eyebrow inline-flex items-center gap-2 py-3 hover:text-ink">
+          <Icon name="arrow-left" className="h-4 w-4" />
+          Mis documentos
         </Link>
 
-        {error && (
-          <div className="px-4 py-3 mb-4 text-red-700 bg-red-100 border border-red-400 rounded">{error}</div>
-        )}
+        <div className="mt-4 space-y-5">
+          <Alert onClose={doc ? () => setError('') : undefined}>{error}</Alert>
 
-        {loading ? (
-          <div className="py-12 text-center">
-            <div className="inline-block w-8 h-8 mb-3 border-4 rounded-full border-medical-blue border-t-transparent animate-spin"></div>
-            <p className="text-gray-600">Cargando documento...</p>
-          </div>
-        ) : doc ? (
-          <div className="p-8 bg-white rounded-lg shadow-lg">
-            <div className="flex items-start justify-between mb-8">
-              <div>
-                <h1 className="mb-2 text-3xl font-bold text-gray-900">
-                  {TYPE_LABELS[doc.type] || doc.type}
-                </h1>
-                <p className="text-gray-600">
-                  Fecha: {new Date(doc.created_at).toLocaleDateString('es-CO')}
-                </p>
+          {loading && <LoadingBlock label="Cargando documento…" />}
+
+          {doc && (
+            <article className="sheet overflow-hidden shadow-[0_30px_60px_-40px_rgb(0_0_0/0.35)]">
+              {/* Membrete, como en el PDF */}
+              <div className="flex items-center justify-between gap-4 bg-pine-900 px-6 py-3 text-paper sm:px-10">
+                <p className="eyebrow text-paper/80">IPS Salud Ocupacional de los Andes</p>
+                <p className="eyebrow hidden text-paper/60 sm:block">N.º {doc.id.slice(0, 8)}</p>
               </div>
-              <span className={`px-3 py-1 rounded-full text-sm font-semibold ${doc.status ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                {doc.status ? 'Completado' : 'En proceso'}
-              </span>
-            </div>
 
-            <div className="p-6 mb-8 rounded-lg bg-gray-50">
-              <h2 className="mb-4 text-lg font-semibold text-gray-900">Información del documento</h2>
-              {renderMetadata(doc)}
-            </div>
+              <header className="flex items-start gap-5 border-b border-line p-6 sm:p-10">
+                <TypeMark type={doc.type} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <h1 className="font-display text-5xl leading-none tracking-tight sm:text-6xl">{typeLabel(doc.type)}</h1>
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <StatusBadge status={doc.status} />
+                    <p className="font-mono text-xs uppercase tracking-wider text-muted">Emitido el {formatDate(doc.created_at)}</p>
+                  </div>
+                </div>
+              </header>
 
-            {doc.status ? (
-              <button
-                onClick={handleDownload}
-                disabled={downloading}
-                className="px-6 py-2 font-semibold text-white transition bg-green-600 rounded-lg hover:bg-green-700 disabled:opacity-50"
-              >
-                {downloading ? 'Generando enlace...' : 'Descargar PDF'}
-              </button>
-            ) : (
-              <div className="px-4 py-3 text-blue-800 border border-blue-200 rounded bg-blue-50">
-                Tu documento está en proceso. Será notificado cuando esté listo.
-              </div>
-            )}
-          </div>
-        ) : null}
-      </div>
+              <dl className="grid gap-x-10 gap-y-8 p-6 sm:grid-cols-2 sm:p-10">
+                <Field label="Paciente" value={m.paciente} />
+                <Field label="Cédula" value={m.cedula} />
+                <Field label="Fecha de atención" value={m.fecha} wide />
+                {Body ? <Body m={m} /> : <Field label="Información" value="Sin información adicional" wide />}
+              </dl>
+
+              <footer className="border-t border-line bg-paper/60 p-6 sm:px-10">
+                {isDownloadable(doc) ? (
+                  <button type="button" onClick={handleDownload} disabled={downloading} className="btn-primary w-full px-7 py-3.5 text-base sm:w-auto">
+                    {downloading ? <Spinner /> : <Icon name="download" className="h-4 w-4" />}
+                    {downloading ? 'Generando PDF…' : 'Descargar PDF'}
+                  </button>
+                ) : (
+                  <Alert type="info">
+                    {doc.status === 'pendiente'
+                      ? 'Este documento está en proceso. Podrás descargarlo cuando esté disponible.'
+                      : 'Este documento no está disponible para descarga.'}
+                  </Alert>
+                )}
+              </footer>
+            </article>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

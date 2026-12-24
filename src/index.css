@@ -2,16 +2,98 @@
 @tailwind components;
 @tailwind utilities;
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+
+  ::selection {
+    @apply bg-ember-400 text-ink;
+  }
+
+  /* Los anclajes no quedan tapados por la barra fija */
+  section[id] {
+    scroll-margin-top: 5rem;
+  }
 }
 
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer components {
+  .btn {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md px-5 py-2.5 text-sm font-semibold transition
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-pine-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-ink text-paper hover:bg-pine-700;
+  }
+
+  .btn-accent {
+    @apply btn bg-ember-400 text-ink hover:bg-ember-500;
+  }
+
+  .btn-secondary {
+    @apply btn border border-ink/25 text-ink hover:border-ink hover:bg-ink/5;
+  }
+
+  .input {
+    @apply block w-full rounded-md border border-ink/20 bg-sheet px-3.5 py-3 text-base text-ink transition
+      placeholder:text-muted/50
+      focus:border-pine-600 focus:outline-none focus:ring-2 focus:ring-pine-600/20;
+  }
+
+  /* Etiqueta monoespaciada: el "rótulo de expediente" que se repite en toda la interfaz */
+  .eyebrow {
+    @apply font-mono text-[11px] uppercase tracking-[0.16em] text-muted;
+  }
+
+  .label {
+    @apply eyebrow mb-2 block;
+  }
+
+  .sheet {
+    @apply rounded-lg border border-line bg-sheet;
+  }
+
+  /* Curvas de nivel (guiño a los Andes) dibujadas solo con CSS */
+  .contour {
+    background-image:
+      repeating-radial-gradient(ellipse 120% 90% at 85% 115%, transparent 0 26px, currentColor 26px 27px),
+      repeating-radial-gradient(ellipse 80% 70% at 5% -20%, transparent 0 34px, currentColor 34px 35px);
+  }
+
+  /* Entrada escalonada: style={{ '--i': n }} define el orden */
+  .reveal {
+    animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 90ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

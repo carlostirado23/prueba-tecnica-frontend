@@ -1,157 +1,175 @@
-import { useContext, useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
-
-const TYPE_LABELS = {
-  concepto_medico: 'Concepto Médico',
-  paraclinico: 'Paraclínico',
-  examen_complementario: 'Examen Complementario',
-};
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { triggerDownload } from '../lib/api';
+import { DOC_TYPES, docSummary, formatDate, isDownloadable, typeLabel } from '../lib/documents';
+import AppHeader from '../components/AppHeader';
+import Icon from '../components/Icon';
+import { Alert, LoadingBlock, Spinner, StatusBadge, TypeMark } from '../components/ui';
 
 export default function PatientDashboard() {
+  const { request, user } = useAuth();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState('all');
   const [downloading, setDownloading] = useState(null);
-  const { user, logout } = useContext(AuthContext);
-  const navigate = useNavigate();
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    fetchDocuments();
-  }, [user]);
+    let active = true;
+    setLoading(true);
+    setError('');
+    request('/documents')
+      .then((data) => active && setDocuments(data))
+      .catch((e) => active && e.status !== 401 && setError(e.message))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [request, reloadKey]);
 
-  const fetchDocuments = async () => {
+  const handleDownload = async (id) => {
+    setDownloading(id);
+    setError('');
     try {
-      const response = await fetch(`${window.API_URL}/documents`, {
-        headers: { Authorization: `Bearer ${user.token}` },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setDocuments(data);
-      } else {
-        setError('Error al cargar documentos');
-      }
-    } catch {
-      setError('Error de conexión');
-    }
-
-    setLoading(false);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/');
-  };
-
-  const handleDownload = async (documentId) => {
-    setDownloading(documentId);
-    try {
-      const res = await fetch(`${window.API_URL}/documents/${documentId}/download`, {
-        headers: { Authorization: `Bearer ${user.token}` },
-      });
-      if (res.ok) {
-        const { url } = await res.json();
-        const a = document.createElement('a');
-        a.href = url;
-        a.setAttribute('download', '');
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      } else {
-        setError('No se pudo generar el enlace de descarga');
-      }
-    } catch {
-      setError('Error al descargar');
+      const { url } = await request(`/documents/${id}/download`);
+      triggerDownload(url);
+    } catch (e) {
+      if (e.status !== 401) setError(e.message);
     }
     setDownloading(null);
   };
 
+  const stats = useMemo(
+    () => ({
+      total: documents.length,
+      available: documents.filter(isDownloadable).length,
+      pending: documents.filter((d) => d.status === 'pendiente').length,
+    }),
+    [documents],
+  );
+
+  // Solo se ofrecen como filtro los tipos que el paciente realmente tiene.
+  const filters = useMemo(() => {
+    const present = DOC_TYPES.filter((t) => documents.some((d) => d.type === t.value));
+    return present.length > 1 ? [{ value: 'all', label: 'Todos' }, ...present] : [];
+  }, [documents]);
+
+  const visible = filter === 'all' ? documents : documents.filter((d) => d.type === filter);
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white shadow-md">
-        <div className="px-4 py-6 mx-auto max-w-7xl sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <Link to="/" className="text-2xl font-bold text-medical-blue">Salud Ocupacional</Link>
-            <div className="flex items-center space-x-4">
-              <span className="text-gray-700">Cédula: <strong>{user.cedula}</strong></span>
-              <button onClick={handleLogout} className="px-4 py-2 text-white transition bg-red-500 rounded-lg hover:bg-red-600">
-                Cerrar sesión
+    <div className="min-h-screen bg-paper">
+      <AppHeader />
+
+      <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
+        <p className="eyebrow reveal">
+          <span className="text-ember-700">Expediente</span> — Cédula {user.cedula}
+        </p>
+        <h1 className="reveal mt-3 font-display text-6xl leading-none tracking-tight sm:text-7xl" style={{ '--i': 1 }}>
+          Mis documentos
+        </h1>
+
+        {!loading && documents.length > 0 && (
+          <dl className="mt-10 grid grid-cols-3 border-y border-ink/15">
+            <Stat label="Documentos" value={stats.total} />
+            <Stat label="Disponibles" value={stats.available} />
+            <Stat label="En proceso" value={stats.pending} />
+          </dl>
+        )}
+
+        <div className="mt-8 space-y-6">
+          <Alert onClose={() => setError('')}>{error}</Alert>
+
+          {loading ? (
+            <LoadingBlock label="Cargando documentos…" />
+          ) : error && documents.length === 0 ? (
+            <div className="sheet p-10 text-center">
+              <p className="text-muted">No pudimos cargar tus documentos.</p>
+              <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="btn-primary mt-5">
+                Reintentar
               </button>
             </div>
-          </div>
+          ) : documents.length === 0 ? (
+            <div className="sheet px-6 py-16 text-center">
+              <p className="font-display text-4xl">Aún no tienes documentos</p>
+              <p className="mx-auto mt-3 max-w-sm text-muted">Cuando la IPS cargue tus resultados, aparecerán aquí.</p>
+            </div>
+          ) : (
+            <>
+              {filters.length > 0 && (
+                <div className="flex gap-6 overflow-x-auto border-b border-line" role="group" aria-label="Filtrar por tipo">
+                  {filters.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      onClick={() => setFilter(f.value)}
+                      aria-pressed={filter === f.value}
+                      className={`-mb-px min-h-[44px] whitespace-nowrap border-b-2 px-0.5 text-sm font-semibold transition ${
+                        filter === f.value ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <ul className="sheet divide-y divide-line overflow-hidden">
+                {visible.map((doc) => (
+                  <li
+                    key={doc.id}
+                    className="flex flex-col gap-4 p-5 transition-colors hover:bg-paper/60 sm:flex-row sm:items-center sm:p-6"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-5">
+                      <TypeMark type={doc.type} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <Link to={`/documents/${doc.id}`} className="font-display text-3xl leading-none hover:text-pine-600">
+                            {typeLabel(doc.type)}
+                          </Link>
+                          <StatusBadge status={doc.status} />
+                        </div>
+                        <p className="mt-2 truncate text-sm text-muted">
+                          <span className="font-mono text-xs uppercase tracking-wider">{formatDate(doc.created_at)}</span>
+                          {docSummary(doc) && <> · {docSummary(doc)}</>}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 gap-2">
+                      <Link to={`/documents/${doc.id}`} className="btn-secondary flex-1 sm:flex-none">
+                        Ver detalle
+                      </Link>
+                      {isDownloadable(doc) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(doc.id)}
+                          disabled={downloading === doc.id}
+                          aria-label={`Descargar PDF de ${typeLabel(doc.type)}`}
+                          className="btn-primary flex-1 sm:flex-none"
+                        >
+                          {downloading === doc.id ? <Spinner /> : <Icon name="download" className="h-4 w-4" />}
+                          PDF
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
-      </div>
+      </main>
+    </div>
+  );
+}
 
-      <div className="px-4 py-12 mx-auto max-w-7xl sm:px-6 lg:px-8">
-        <h1 className="mb-8 text-3xl font-bold text-gray-900">Mis Documentos</h1>
-
-        {error && (
-          <div className="px-4 py-3 mb-4 text-red-700 bg-red-100 border border-red-400 rounded">{error}</div>
-        )}
-
-        {loading ? (
-          <div className="py-12 text-center">
-            <div className="inline-block w-8 h-8 mb-3 border-4 rounded-full border-medical-blue border-t-transparent animate-spin"></div>
-            <p className="text-gray-600">Cargando documentos...</p>
-          </div>
-        ) : documents.length === 0 ? (
-          <div className="p-8 text-center bg-white rounded-lg shadow">
-            <p className="mb-2 text-gray-600">No hay documentos disponibles</p>
-            <p className="text-sm text-gray-500">Cuando se carguen nuevos resultados, aparecerán aquí</p>
-          </div>
-        ) : (
-          <div className="overflow-hidden bg-white rounded-lg shadow">
-            <table className="w-full">
-              <thead className="bg-gray-100 border-b">
-                <tr>
-                  <th className="px-6 py-3 text-sm font-semibold text-left text-gray-900">Tipo</th>
-                  <th className="px-6 py-3 text-sm font-semibold text-left text-gray-900">Fecha</th>
-                  <th className="px-6 py-3 text-sm font-semibold text-left text-gray-900">Estado</th>
-                  <th className="px-6 py-3 text-sm font-semibold text-left text-gray-900">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {documents.map((doc) => {
-                  const isCompleted = !!doc.status;
-                  return (
-                    <tr key={doc.id} className="transition border-b hover:bg-gray-50">
-                      <td className="px-6 py-4 text-sm text-gray-900">
-                        {TYPE_LABELS[doc.type] || doc.type}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-600">
-                        {new Date(doc.created_at).toLocaleDateString('es-CO')}
-                      </td>
-                      <td className="px-6 py-4 text-sm">
-                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${isCompleted ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                          {isCompleted ? 'Completado' : 'En proceso'}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 space-x-2 text-sm">
-                        <Link to={`/documents/${doc.id}`} className="text-medical-blue hover:underline">
-                          Ver detalle
-                        </Link>
-                        {isCompleted && (
-                          <>
-                            <span className="text-gray-300">|</span>
-                            <button
-                              onClick={() => handleDownload(doc.id)}
-                              disabled={downloading === doc.id}
-                              className="text-green-600 hover:underline disabled:opacity-50"
-                            >
-                              {downloading === doc.id ? 'Generando...' : 'Descargar'}
-                            </button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+function Stat({ label, value }) {
+  return (
+    <div className="flex flex-col-reverse gap-1 border-r border-ink/15 py-5 pl-5 first:pl-0 last:border-r-0 sm:pl-8">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="font-display text-5xl leading-none text-pine-700">{value}</dd>
     </div>
   );
 }

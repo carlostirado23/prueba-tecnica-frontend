@@ -1,178 +1,213 @@
-import { useState, useContext } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { consumeSessionExpired, useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
+import Icon from '../components/Icon';
+import { Alert, Logo, Spinner } from '../components/ui';
+
+const RESEND_SECONDS = 60;
+const onlyDigits = (value, max) => value.replace(/\D/g, '').slice(0, max);
 
 export default function PatientLogin() {
-  const [step, setStep] = useState('request'); // request, verify
+  const [step, setStep] = useState('request'); // request | verify
   const [cedula, setCedula] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
-  const { login } = useContext(AuthContext);
+  const [notice, setNotice] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const codeRef = useRef(null);
+  const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleRequestAccess = async (e) => {
-    e.preventDefault();
+  // Aviso si se llegó aquí porque la sesión anterior venció
+  useEffect(() => {
+    if (consumeSessionExpired()) setNotice('Tu sesión venció. Solicita un nuevo código para continuar.');
+  }, []);
+
+  // Cuenta regresiva para permitir el reenvío del código
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  useEffect(() => {
+    if (step === 'verify') codeRef.current?.focus();
+  }, [step]);
+
+  const requestCode = async () => {
     setLoading(true);
     setError('');
-
+    setNotice('');
     try {
-      const response = await fetch(`${window.API_URL}/auth/request-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cedula }),
-      });
-
-      if (response.ok) {
-        setSuccessMessage('Código de acceso enviado a tu email');
-        setStep('verify');
-      } else {
-        const data = await response.json();
-        setError(data.message || 'Error al solicitar acceso');
-      }
-    } catch (err) {
-      setError('Error de conexión. Intenta más tarde.');
+      await api('/auth/request-password', { method: 'POST', body: { cedula } });
+      setStep('verify');
+      setCode('');
+      setCooldown(RESEND_SECONDS);
+    } catch (e) {
+      setError(e.message);
     }
-
     setLoading(false);
+  };
+
+  const handleRequest = (e) => {
+    e.preventDefault();
+    requestCode();
   };
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError('');
-
     try {
-      const response = await fetch(`${window.API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cedula, code }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        login(cedula, data.token);
-        navigate('/dashboard');
-      } else {
-        setError(data.message || 'Credenciales inválidas');
-      }
-    } catch (err) {
-      setError('Error de conexión. Intenta más tarde.');
+      const { token } = await api('/auth/login', { method: 'POST', body: { cedula, code } });
+      if (!login(token)) throw new Error('No se pudo iniciar la sesión. Intenta de nuevo.');
+      navigate('/dashboard', { replace: true });
+      return;
+    } catch (e) {
+      setError(e.message);
+      setCode('');
+      codeRef.current?.focus();
     }
-
     setLoading(false);
   };
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-medical-blue to-medical-dark flex items-center justify-center px-4">
-      <div className="bg-white rounded-lg shadow-2xl w-full max-w-md p-8">
-        <h1 className="text-3xl font-bold text-center text-gray-900 mb-2">
-          Salud Ocupacional
-        </h1>
-        <p className="text-center text-gray-600 mb-8">Portal de Pacientes</p>
+  const changeCedula = () => {
+    setStep('request');
+    setCode('');
+    setError('');
+  };
 
-        {step === 'request' ? (
-          <form onSubmit={handleRequestAccess} className="space-y-4">
-            <h2 className="text-xl font-semibold text-gray-900 mb-6">
-              Solicitar acceso
-            </h2>
-            {error && (
-              <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
-                {error}
+  return (
+    <div className="grid min-h-screen lg:grid-cols-2">
+      {/* Panel editorial (solo escritorio) */}
+      <aside className="relative hidden overflow-hidden bg-pine-900 text-paper lg:flex lg:flex-col lg:justify-between lg:p-14">
+        <div className="contour pointer-events-none absolute inset-0 text-paper/[0.07]" aria-hidden="true" />
+        <div className="relative">
+          <Logo light subtitle="Portal de pacientes" />
+        </div>
+        <div className="relative">
+          <p className="reveal font-display text-6xl leading-[0.98] tracking-tight xl:text-7xl">
+            Sin contraseñas.
+            <br />
+            <em className="text-ember-400">Solo tu cédula y un código.</em>
+          </p>
+          <ol className="reveal mt-12 max-w-sm" style={{ '--i': 1 }}>
+            {['Ingresa tu cédula', 'Recibe el código en tu correo', 'Consulta y descarga tus resultados'].map((text, n) => (
+              <li key={text} className="flex items-baseline gap-5 border-t border-paper/20 py-4 last:border-b">
+                <span className="font-mono text-xs text-ember-400">0{n + 1}</span>
+                <span className="text-paper/85">{text}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p className="eyebrow relative text-paper/50">IPS Salud Ocupacional de los Andes</p>
+      </aside>
+
+      {/* Formulario */}
+      <main className="flex flex-col px-5 py-8 sm:px-10 lg:px-16">
+        <div className="flex items-center justify-between">
+          <div className="lg:invisible">
+            <Logo subtitle="Portal de pacientes" />
+          </div>
+          <Link to="/" className="eyebrow inline-flex items-center gap-2 py-3 hover:text-ink">
+            <Icon name="arrow-left" className="h-4 w-4" />
+            Inicio
+          </Link>
+        </div>
+
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
+          <p className="eyebrow">
+            <span className="text-ember-700">Paso {step === 'request' ? '1' : '2'} de 2</span> — {step === 'request' ? 'Identificación' : 'Verificación'}
+          </p>
+          <div className="mt-3 flex gap-1.5" aria-hidden="true">
+            <span className="h-[3px] flex-1 bg-ink" />
+            <span className={`h-[3px] flex-1 transition-colors ${step === 'verify' ? 'bg-ink' : 'bg-ink/15'}`} />
+          </div>
+
+          {step === 'request' ? (
+            <form onSubmit={handleRequest} className="mt-10 space-y-6" noValidate>
+              <div>
+                <h1 className="font-display text-5xl leading-none tracking-tight">Consulta tus resultados</h1>
+                <p className="mt-4 leading-relaxed text-muted">
+                  Ingresa tu cédula y te enviaremos un código de acceso al correo registrado.
+                </p>
               </div>
-            )}
-            <div>
-              <label className="block text-gray-700 font-medium mb-2">
-                Número de cédula
-              </label>
-              <input
-                type="text"
-                value={cedula}
-                onChange={(e) => setCedula(e.target.value)}
-                placeholder="123456789"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-medical-blue"
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-medical-blue text-white py-2 rounded-lg font-semibold hover:bg-medical-dark transition disabled:opacity-50"
-            >
-              {loading ? 'Enviando...' : 'Solicitar código'}
-            </button>
-            <p className="text-center text-gray-600 text-sm">
-              <Link to="/" className="text-medical-blue hover:underline">
-                Volver a inicio
-              </Link>
-            </p>
-          </form>
-        ) : (
-          <form onSubmit={handleLogin} className="space-y-4">
-            <h2 className="text-xl font-semibold text-gray-900 mb-6">
-              Iniciar sesión
-            </h2>
-            {successMessage && (
-              <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded">
-                {successMessage}
+
+              <Alert type="info">{notice}</Alert>
+              <Alert>{error}</Alert>
+
+              <div>
+                <label htmlFor="cedula" className="label">Número de cédula</label>
+                <input
+                  id="cedula"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="username"
+                  autoFocus
+                  value={cedula}
+                  onChange={(e) => setCedula(onlyDigits(e.target.value, 15))}
+                  placeholder="1005523753"
+                  className="input font-mono text-lg tracking-wider"
+                />
               </div>
-            )}
-            {error && (
-              <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
-                {error}
+
+              <button type="submit" disabled={loading || cedula.length < 5} className="btn-primary w-full py-3.5 text-base">
+                {loading ? <Spinner /> : null}
+                {loading ? 'Enviando código…' : 'Enviar código'}
+                {!loading && <Icon name="arrow-right" className="h-4 w-4" />}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="mt-10 space-y-6" noValidate>
+              <div>
+                <h1 className="font-display text-5xl leading-none tracking-tight">Ingresa tu código</h1>
+                <p className="mt-4 leading-relaxed text-muted">
+                  Si la cédula <strong className="font-mono font-medium text-ink">{cedula}</strong> está registrada,
+                  enviamos un código de 6 dígitos a su correo. Vence en 10 minutos.
+                </p>
               </div>
-            )}
-            <div>
-              <label className="block text-gray-700 font-medium mb-2">
-                Número de cédula
-              </label>
-              <input
-                type="text"
-                value={cedula}
-                onChange={(e) => setCedula(e.target.value)}
-                placeholder="123456789"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-medical-blue"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-gray-700 font-medium mb-2">
-                Código de acceso
-              </label>
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="000000"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-medical-blue"
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-medical-blue text-white py-2 rounded-lg font-semibold hover:bg-medical-dark transition disabled:opacity-50"
-            >
-              {loading ? 'Iniciando sesión...' : 'Iniciar sesión'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStep('request');
-                setCedula('');
-                setCode('');
-                setError('');
-                setSuccessMessage('');
-              }}
-              className="w-full text-medical-blue py-2 rounded-lg font-semibold hover:bg-gray-100 transition"
-            >
-              Cambiar cédula
-            </button>
-          </form>
-        )}
-      </div>
+
+              <Alert>{error}</Alert>
+
+              <div>
+                <label htmlFor="code" className="label">Código de acceso</label>
+                <input
+                  id="code"
+                  ref={codeRef}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(e) => setCode(onlyDigits(e.target.value, 6))}
+                  placeholder="000000"
+                  className="input py-4 text-center font-mono text-3xl tracking-[0.45em]"
+                />
+              </div>
+
+              <button type="submit" disabled={loading || code.length !== 6} className="btn-primary w-full py-3.5 text-base">
+                {loading ? <Spinner /> : null}
+                {loading ? 'Verificando…' : 'Ingresar'}
+              </button>
+
+              <div className="flex items-center justify-between border-t border-line pt-4 text-sm">
+                <button type="button" onClick={changeCedula} className="py-2 font-medium text-muted underline-offset-4 hover:text-ink hover:underline">
+                  Cambiar cédula
+                </button>
+                <button
+                  type="button"
+                  onClick={requestCode}
+                  disabled={cooldown > 0 || loading}
+                  className="py-2 font-medium text-pine-600 underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+                >
+                  {cooldown > 0 ? `Reenviar en ${cooldown}s` : 'Reenviar código'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
