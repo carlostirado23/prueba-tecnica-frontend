@@ -1,4 +1,12 @@
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+// Si la variable viene sin protocolo ("mi-api.vercel.app"), el navegador la trataría como
+// una ruta relativa del propio frontend; se le antepone https:// (http:// para localhost).
+function resolveApiUrl(raw) {
+  const value = (raw || 'http://localhost:4000').trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(value)) return value;
+  return `${/^(localhost|127\.0\.0\.1)(:|$)/.test(value) ? 'http' : 'https'}://${value}`;
+}
+
+const API_URL = resolveApiUrl(import.meta.env.VITE_API_URL);
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -30,7 +38,11 @@ export async function api(path, { method = 'GET', body, token, adminKey } = {}) 
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error || data?.message || 'Ocurrió un error inesperado.');
+    throw new ApiError(res.status, data?.error || data?.message || `El servidor respondió con un error (${res.status}).`);
+  }
+  // Una respuesta 200 que no es JSON no viene de la API (p. ej. VITE_API_URL mal configurada).
+  if (data === null) {
+    throw new ApiError(0, 'La respuesta no proviene de la API. Revisa la variable VITE_API_URL.');
   }
   return data;
 }

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
-import { DOC_TYPES } from '../lib/documents';
+import { DOC_TYPES, STATUS, docSummary, formatDate, typeLabel } from '../lib/documents';
 import Icon from '../components/Icon';
-import { Alert, Logo, Spinner } from '../components/ui';
+import { Alert, LoadingBlock, Logo, Spinner, StatusBadge, TypeMark } from '../components/ui';
 
 const EMPTY_EXAMEN = { nombre: '', resultado: '', valorReferencia: '', unidad: '' };
 
@@ -27,6 +27,7 @@ const EMPTY_DOC = {
 };
 
 const TABS = [
+  { value: 'manage', label: 'Documentos' },
   { value: 'docs', label: 'Crear documento' },
   { value: 'patients', label: 'Registrar paciente' },
 ];
@@ -123,6 +124,25 @@ function AdminPanel() {
   const [doc, setDoc] = useState(EMPTY_DOC);
   const [examenes, setExamenes] = useState([{ ...EMPTY_EXAMEN }]);
 
+  // Pacientes ya registrados: alimentan el selector de cédula al crear un documento.
+  const [patients, setPatients] = useState([]);
+  const [patientsState, setPatientsState] = useState('loading'); // loading | ready | error
+
+  const loadPatients = useCallback(async () => {
+    setPatientsState('loading');
+    try {
+      setPatients(await api('/admin/patients', { adminKey }));
+      setPatientsState('ready');
+    } catch (e) {
+      if (e.status === 403) logoutAdmin();
+      else setPatientsState('error');
+    }
+  }, [adminKey, logoutAdmin]);
+
+  useEffect(() => {
+    loadPatients();
+  }, [loadPatients]);
+
   const setField = (name) => (e) => setDoc((d) => ({ ...d, [name]: e.target.value }));
 
   const submit = async (path, body, successText, onSuccess) => {
@@ -146,9 +166,10 @@ function AdminPanel() {
 
   const handleCreatePatient = (e) => {
     e.preventDefault();
-    submit('/admin/patients', patient, `Paciente ${patient.cedula} registrado correctamente.`, () =>
-      setPatient({ cedula: '', email: '' }),
-    );
+    submit('/admin/patients', patient, `Paciente ${patient.cedula} registrado correctamente.`, () => {
+      setPatient({ cedula: '', email: '' });
+      loadPatients(); // el nuevo paciente queda disponible en el selector
+    });
   };
 
   const handleCreateDoc = (e) => {
@@ -192,7 +213,7 @@ function AdminPanel() {
           <h1 className="mt-3 font-display text-6xl leading-none tracking-tight">Administración</h1>
         </div>
 
-        <div className="flex gap-8 border-b border-line" role="tablist">
+        <div className="flex gap-8 overflow-x-auto border-b border-line" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.value}
@@ -200,7 +221,7 @@ function AdminPanel() {
               role="tab"
               aria-selected={tab === t.value}
               onClick={() => changeTab(t.value)}
-              className={`-mb-px min-h-[44px] border-b-2 text-sm font-semibold transition ${
+              className={`-mb-px min-h-[44px] whitespace-nowrap border-b-2 text-sm font-semibold transition ${
                 tab === t.value ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
               }`}
             >
@@ -214,6 +235,8 @@ function AdminPanel() {
             {feedback.text}
           </Alert>
         )}
+
+        {tab === 'manage' && <DocumentsManager onCreate={() => changeTab('docs')} />}
 
         {tab === 'patients' && (
           <form onSubmit={handleCreatePatient} className="sheet max-w-xl space-y-6 p-6 sm:p-10">
@@ -242,14 +265,40 @@ function AdminPanel() {
             <FormTitle title="Crear documento" text="El PDF se genera automáticamente a partir de estos datos." />
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <Input
-                label="Cédula del paciente"
-                inputMode="numeric"
-                value={doc.cedula}
-                onChange={(e) => setDoc((d) => ({ ...d, cedula: onlyDigits(e.target.value) }))}
-                minLength={5}
-                required
-              />
+              <div>
+                <Select
+                  label="Cédula del paciente"
+                  value={doc.cedula}
+                  onChange={setField('cedula')}
+                  disabled={patientsState !== 'ready' || patients.length === 0}
+                  required
+                >
+                  <option value="">
+                    {patientsState === 'loading'
+                      ? 'Cargando pacientes…'
+                      : patientsState === 'error'
+                        ? 'No se pudo cargar la lista'
+                        : patients.length === 0
+                          ? 'No hay pacientes registrados'
+                          : 'Selecciona un paciente'}
+                  </option>
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.cedula}>
+                      {p.cedula} · {p.email}
+                    </option>
+                  ))}
+                </Select>
+                {patientsState === 'error' && (
+                  <button type="button" onClick={loadPatients} className="mt-2 text-sm font-semibold text-pine-600 underline-offset-4 hover:underline">
+                    Reintentar
+                  </button>
+                )}
+                {patientsState === 'ready' && patients.length === 0 && (
+                  <button type="button" onClick={() => changeTab('patients')} className="mt-2 text-sm font-semibold text-pine-600 underline-offset-4 hover:underline">
+                    Registrar el primer paciente
+                  </button>
+                )}
+              </div>
               <Input label="Nombre del paciente" value={doc.paciente} onChange={setField('paciente')} required />
               <Select label="Tipo de documento" value={doc.type} onChange={setField('type')}>
                 {DOC_TYPES.map((t) => (
@@ -340,6 +389,122 @@ function AdminPanel() {
   );
 }
 
+/** Lista de documentos cargados, con cambio de estado en línea. */
+function DocumentsManager({ onCreate }) {
+  const { adminKey, logoutAdmin } = useAuth();
+  const [docs, setDocs] = useState([]);
+  const [state, setState] = useState('loading'); // loading | ready | error
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(null);
+  const [query, setQuery] = useState('');
+
+  const load = useCallback(async () => {
+    setState('loading');
+    try {
+      setDocs(await api('/admin/documents', { adminKey }));
+      setState('ready');
+    } catch (e) {
+      if (e.status === 403) logoutAdmin();
+      else setState('error');
+    }
+  }, [adminKey, logoutAdmin]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const changeStatus = async (id, status) => {
+    setSaving(id);
+    setError('');
+    try {
+      const updated = await api(`/admin/documents/${id}`, { method: 'PATCH', body: { status }, adminKey });
+      setDocs((list) => list.map((d) => (d.id === id ? { ...d, status: updated.status } : d)));
+    } catch (e) {
+      if (e.status === 403) logoutAdmin();
+      else setError(e.message);
+    }
+    setSaving(null);
+  };
+
+  if (state === 'loading') return <LoadingBlock label="Cargando documentos…" />;
+
+  if (state === 'error') {
+    return (
+      <div className="sheet p-10 text-center">
+        <p className="text-muted">No se pudo cargar la lista de documentos.</p>
+        <button type="button" onClick={load} className="btn-primary mt-5">Reintentar</button>
+      </div>
+    );
+  }
+
+  if (docs.length === 0) {
+    return (
+      <div className="sheet px-6 py-16 text-center">
+        <p className="font-display text-4xl">Aún no hay documentos</p>
+        <button type="button" onClick={onCreate} className="btn-primary mt-6">Crear documento</button>
+      </div>
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? docs.filter((d) => [d.patient?.cedula, d.metadata?.paciente, typeLabel(d.type)].some((v) => String(v || '').toLowerCase().includes(q)))
+    : docs;
+
+  return (
+    <div className="space-y-5">
+      <Alert onClose={() => setError('')}>{error}</Alert>
+
+      <label className="block max-w-sm">
+        <span className="label">Buscar por cédula, nombre o tipo</span>
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className="input" />
+      </label>
+
+      {visible.length === 0 ? (
+        <p className="py-8 text-muted">Ningún documento coincide con la búsqueda.</p>
+      ) : (
+        <ul className="sheet divide-y divide-line overflow-hidden">
+          {visible.map((d) => (
+            <li key={d.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
+              <div className="flex min-w-0 flex-1 items-center gap-5">
+                <TypeMark type={d.type} />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <p className="font-display text-3xl leading-none">{typeLabel(d.type)}</p>
+                    <StatusBadge status={d.status} />
+                  </div>
+                  <p className="mt-2 truncate text-sm text-muted">
+                    <span className="font-mono text-xs tracking-wider">{d.patient?.cedula}</span>
+                    {d.metadata?.paciente && <> · {d.metadata.paciente}</>}
+                    {' · '}
+                    {formatDate(d.created_at)}
+                    {docSummary(d) && <> · {docSummary(d)}</>}
+                  </p>
+                </div>
+              </div>
+
+              <label className="flex shrink-0 items-center gap-3 sm:w-56">
+                <span className="sr-only">Estado de {typeLabel(d.type)} de {d.patient?.cedula}</span>
+                <select
+                  value={d.status}
+                  onChange={(e) => changeStatus(d.id, e.target.value)}
+                  disabled={saving === d.id}
+                  className="input py-2.5 text-sm disabled:opacity-60"
+                >
+                  {Object.entries(STATUS).map(([value, s]) => (
+                    <option key={value} value={value}>{s.label}</option>
+                  ))}
+                </select>
+                {saving === d.id && <Spinner className="h-4 w-4 shrink-0 text-pine-600" />}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function FormTitle({ title, text }) {
   return (
     <div>
@@ -380,7 +545,7 @@ function Select({ label, children, ...props }) {
   return (
     <label className="block">
       <FieldLabel label={label} />
-      <select className="input" {...props}>{children}</select>
+      <select className="input disabled:cursor-not-allowed disabled:opacity-60" {...props}>{children}</select>
     </label>
   );
 }
